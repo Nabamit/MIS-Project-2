@@ -1,0 +1,8 @@
+# Temporary Excel lock files
+~$*
+*.tmp
+
+# OS generated files
+Thumbs.db
+.DS_Store
+desktop.ini
