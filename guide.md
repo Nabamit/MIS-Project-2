@@ -1,75 +1,133 @@
-# Meal Report MIS — Student Walkthrough (Every "What" & "Why")
+# Meal Report MIS — Student Walkthrough (Every "What" & Every "Why")
 
-Welcome! If you already know basic Power Query and Power Pivot (loading a table, writing a simple `SUM`), this guide walks you through **why** every architectural decision in [Meal Report.xlsx](file:///c:/Users/ASUS/Desktop/MIS%20Project/Test%20PQ/Meal%20Report/Output/Meal%20Report.xlsx) is made across all **5 report sheets**.
-
----
-
-## 1. Why Raw ERP & Kitchen Exports Cannot Be Used Directly
-
-Inspecting [1.INPUT - MFG](file:///c:/Users/ASUS/Desktop/MIS%20Project/Test%20PQ/Meal%20Report/1.INPUT%20-%C2%A0MFG) and [Meal Details Kdpa.xlsx](file:///c:/Users/ASUS/Desktop/MIS%20Project/Test%20PQ/Meal%20Report/3.INPUT%20GROCERY%20-%20KDPA/Meal%20Details%20Kdpa.xlsx) reveals five classic ERP data traps:
-
-1. **Monthly File Fragmentation:** The ERP exports 21 separate monthly files (`44,841` rows). `Folder.Files(...)` automatically stacks every `.xlsx` file while filtering out open Excel temp lock files (`~$*`).
-2. **Duplicate ERP Entries & Accidental Decimals:** In `2026-08`, raw `SMJ_KDP` meal rows sum to `1,613` instead of the verified `1,607` because four operators (`E0024`, `E0499`, `E0514`, `E0565`) were double-posted on the same job card, and other months contain fractional typos (`1.002`, `1.22`, `2.02`, `2.2`). Deduplicating on `(Site Code, Date, Operator Code, Finished Item qty, Detail_Remarks)` + `Number.RoundDown` fixes **all 12 months of 2026 to zero discrepancy**.
-3. **Why Specific Grouping Columns Are Chosen Over Misleading Flags:**
-   - We filter strictly on **`Site Code = "SMJ_KDP"`** instead of parsing text names (`Operator Desc` has spelling variants like `E0545 DEBASHISH MALIK` vs `DEBASISH MALIK`).
-   - We keep `Detail_Remarks` inside `Table.Distinct` because `E0154 NEWEMPLOYEE KADAPARA` is a shared code used by multiple contractors on the same day (`AMAL MISTRI`, `TUSHAR KANTI JANA`, `WOOD MISTRI` on Aug 6). Dropping `Detail_Remarks` would erase valid contractor meals!
-4. **Blank Future Rows & Trailing Spaces in Grocery Data:** `Data_New` contains `1,354` blank future date rows (`2029-12-31` down to `2026-12-01`) and a trailing space in `"VEG/N VEG "`. Trimming headers and removing rows where both expense columns are `null` leaves `778` real expense rows.
-5. **Dimension Mapping for Missing `2.INPUT` Master Columns:** Since the `2.` employee/department file was misplaced, `Dim_Operator_Dept` preserves the exact 60 Aug 2026 `Department` assignments from the reference PDFs (labeling unmapped historical operators honestly as `"Unassigned"`), `Dim_Department` supplies the full `16`-department slicer list (including `AOFFICE`, `APLASTIC`, `ScP12B`, `ScSales`, `SubratM`), and `Fact_KDPA_Meals` sets `Site = "NBKS"` for `E0154`.
+Welcome! If you already know basic Power Query and Power Pivot (loading a table, clicking simple buttons) and want to understand **how a complete, real-world corporate MIS dashboard is engineered from raw ERP exports**, this guide explains **every single "what" and every single "why"**.
 
 ---
 
-## 2. Why `Reference` Is Used Instead of `Duplicate` in Power Query
-
-- **`Master_MFG_Raw`** and **`Master_Grocery_Raw`** are **Connection-Only** master queries performing file loading, blank/total row removal, type enforcement, and trimming once.
-- **`Fact_KDPA_Meals`**, **`Fact_Grocery_Expense`**, and **`Fact_Monthly_Summary`** use **Reference** (starting from the master query's output). Unlike **Duplicate** (which copies independent M code and scans source files twice), **Reference** guarantees a single source of truth.
-
----
-
-## 3. Why `Dim_Calendar` (`2023–2034`) & Date Grouping Matter
-
-1. **Why All Years (`2023–2034`) Exist in `Dim_Calendar`:** The four operational sheets (`Monthly Expense`, `Employee Attendance`, `KDPA Employee Recovery`, `KDPA New Employee Recovery`) show `2024, 2025, 2026, 2023, 2027..2034` in their `Year` slicers so management can see active years (`2024–2026`) alongside empty planning years (`2023`, `2027–2034`) grayed out at the bottom. Meanwhile, `Summary Monthly Expense` uses `Fact_Monthly_Summary` so its `Year` slicer stays focused solely on active reporting years (`2024, 2025, 2026`).
-2. **Why Chronological Sorting Needs Date Grouping (`Date (Year)`, `Date (Month)`):** Power Pivot sorts text strings (`"Jan"`, `"Feb"`, ..., `"Dec"`) alphabetically (`Apr, Aug, Dec...`) unless sorted by a numeric index. Grouping `Dim_Calendar[Date]` by Years and Months natively creates `Date (Month)` sorted by `Date (Month Index)`, making every PivotTable and `Month` slicer display `Jan → Dec` cleanly (with explicit `"Sep"` instead of Windows locale `"Sept"`).
-3. **Why `Day` (`1..31`) + `Weekday` (`Sa..Mo`) + `NullString = "0"` Work Together on `Employee Attendance`:** Using `PivotTable.NullString = "0"` (instead of a DAX `IF(ISBLANK(...), 0, ...)` measure) turns blank daily cells into `0` **only** for active employees and valid days of the selected month—automatically hiding inactive employees from other months and non-existent days like Feb 29–31!
-
----
-
-## 4. Why DAX `CALCULATE(..., ALL(columns))` Solves Row-Context Recovery
-
-In `KDPA Employee Recovery` and `KDPA New Employee Recovery`, each row represents one employee (e.g., `TANMAY SEN = 1 meal`) or contractor (`TUSHAR KANTI JANA = 51 meals`), while `Recovery = Meal Count × Meal Cost Per Head` (`₹37.54387...`).
-
-- **The Trap:** If you divide `[Total Exp] / [Meal Count]` directly in the PivotTable, `[Meal Count]` is filtered down to `1` for `TANMAY SEN` while `[Total Exp]` (connected only to `Dim_Calendar`, not `Operator Code`) stays `₹60,333`—giving every employee a fake recovery of `₹60,333`!
-- **The Worse Trap (`ALL(Fact_KDPA_Meals)`):** Writing `CALCULATE([Meal Count], ALL(Fact_KDPA_Meals))` removes filters from the **expanded table**—which accidentally clears `Dim_Calendar` too and turns `Monthly Meal Count` into `31,775` (all 21 months combined, making Cost Per Head `₹1.90`)!
-- **The Fix:** Clearing **only the non-date columns** (`ALL(Fact_KDPA_Meals[Site Code]), ..., ALL(Dim_Department)`) preserves the `Month` & `Year` filter (`1,607` meals for Aug 2026) so `Meal Cost Per Head` stays `60,333 ÷ 1,607 = ₹37.54387...` and `Recovery` sums cleanly to `₹60,333` (and `₹1,990` for `NBKS`).
+## Step 1: Why Raw ERP Exports Cannot Be Used Directly
+Look inside the three input folders:
+1. **`1.INPUT - MFG`** *(21 monthly Excel files)*:
+   - **What it is**: Monthly meal consumption logs exported from the plant Manufacturing/HRMS ERP (`Sheet0`, `Information`, `Filters`).
+   - **Why you can't just pivot one file**:
+     - There are **21 separate monthly files** (`202504` through `202611` + `MEAL REPORT - NORMAL.xlsx`). An MIS report must combine all of them dynamically using `Folder.Files` so dropping next month's export automatically updates the whole workbook.
+     - The folder name has a **hidden non-breaking space** (`1.INPUT -\u00A0MFG`). Hardcoding `"1.INPUT - MFG"` with a normal space fails! Filtering `Text.Contains([Folder Path], "1.INPUT")` prevents path failures.
+     - Raw ERP files contain **duplicate punch rows** (e.g., in Aug 2026, `E0024`, `E0499`, `E0514`, and `E0565` were punched twice on the same date, inflating raw KDPA meals from `1,607` to `1,613`) and **fractional entry typos** (`1.002`, `2.02`, `2.2`, `1.22`).
+     - Notice **`Sheet0` has NO `Department` column!** It only has `Operator Code` and `Site Code`.
+2. **`2. INPUT ATTENDANCE`** *(1 master HR file)*:
+   - **What it is**: `ATTENDANCE SHEET HRMS PQ - 5.xlsx` containing 583 unique employees (`Code`, `Site`, `Department`, `Name`, etc.).
+   - **Why we need it**: It maps each `Operator Code` to their true **`Department`** (`KOFFICE`, `TLROOM`, `MISC`, etc.) and HR **`Site`** (`NBKS` for `E0154 NEWEMPLOYEE KADAPARA`, even though the ERP job card says `SMJ_KDP`).
+3. **`3.INPUT GROCERY - KDPA`** *(1 kitchen expense workbook)*:
+   - **What it is**: `Meal Details Kdpa.xlsx` (`Data_New` sheet with `DATE`, `VEG/N VEG `, `GROCERY`, `Total`).
+   - **Why we clean it**:
+     - The column header `"VEG/N VEG "` has a **trailing space**!
+     - `Data_New` has pre-filled future dates up to `2029-12-31` and empty helper columns `E:J`. If you don't filter out empty rows, `Monthly Expense` would show hundreds of blank `0` rows.
 
 ---
 
-## 5. Why `SUBTOTAL(9, ...)` + Grand Totals OFF + `INDEX/MATCH` Are Used
+## Step 2: Choosing Grouping Columns & Cleaning Rules (Avoiding Traps)
 
-- **`INDEX/MATCH`** pulls the latest ERP & Grocery timestamps dynamically from `PQ_Metadata` on `Data_Staging`, while `TEXT(NOW(),"dd-mm-yy hh:mm")` stamps the refresh run time.
-- **`SUBTOTAL(9, ...)`** on the KPI cards (`Monthly Expense`, `Employee Attendance`, `KDPA Employee Recovery`, `KDPA New Employee Recovery`) points to dedicated **Grand-Totals-OFF** helper KPI PivotTables (`PT_Monthly_KPI`, `PT_Att_KPI`, `PT_Rec_KPI`, `PT_New_KPI`) on `Data_Staging`. Because Grand Totals are OFF on those helper tables, `SUBTOTAL(9, ...)` never double-counts when the number of rows changes!
+### Why Filter `Site Code = "SMJ_KDP"` in `Fact_Meal_KDPA` Instead of `Site` from Attendance?
+- **Trap**: If you filtered by Attendance `Site = "SMJ_KDP"`, you would accidentally **lose** employees whose physical meal card is `SMJ_KDP` (`PHK/044`) but whose HR payroll site is `SMJ_KDP_U2`, `SMJ_KDP_U3`, or `NBKS` (like `E0154 NEWEMPLOYEE KADAPARA`, `E0514 PRITAM MONDAL`, `E0013 ASHOK KUMAR DAS`)!
+- **Why**: The meal canteen serves everyone dining at the Kadapara (`SMJ_KDP`) canteen. Therefore, we filter `PQ_MFG_Master` on `Site Code = "SMJ_KDP"`, and **keep** the Attendance `Site` column separately so `KDPA New Employee Recovery` can display `NBKS` accurately.
 
----
-
-## 6. Why `Stop If True` Must Be Unchecked in Conditional Formatting
-
-Every report sheet layers multiple formula rules (e.g., light cell borders `=$A3<>""` plus bold `Grand Total` / `Total` formatting `=$A3="Grand Total"`, or even/odd zebra shading on `Summary Monthly Expense`). Unchecking **Stop If True** ensures Excel applies **both** the border rule and the `Grand Total` bold rule together rather than stopping after the first match.
-
----
-
-## 7. Why Each Slicer Exists for Management
-
-- **`Year` (`2024–2026` on `Summary Monthly Expense`, `2023–2034` on the 4 operational sheets):** Lets management switch reporting years while clearly graying out future/empty years.
-- **`Month` (`Jan–Dec`, 2 columns):** Lets supervisors audit daily bills (`Monthly Expense`), daily attendance (`Employee Attendance`), and monthly payroll deductions (`KDPA Employee Recovery`, `KDPA New Employee Recovery`) for any selected month.
-- **`Department` (`Employee Attendance` & `KDPA Employee Recovery`):** Lets HR and plant heads isolate costs by department (`TLROOM`, `KOFFICE`, `MISC`, etc.), while `Dim_Department` preserves expected plant departments (`AOFFICE`, `APLASTIC`, `ScP12B`, `ScSales`, `SubratM`).
-- **`Operator Desc` (`Employee Attendance`):** Lets supervisors inspect one specific employee's 31-day meal pattern.
+### Why Deduplicate on `{"Site Code", "Date", "Operator Code", "Finished Item qty", "Detail_Remarks"}`?
+- **Why not deduplicate on `(Date, Operator Code)` alone?** Because `E0154` (`NEWEMPLOYEE KADAPARA`) is a shared temporary-worker code! On `2026-08-06`, `E0154` had **three legitimate rows** on the same date (`AMAL MISTRI`, `WOOD MISTRI`, `TUSHAR KANTI JANA`) distinguished by `Detail_Remarks`. Including `Detail_Remarks` and `Finished Item qty` removes accidental double-punches (`1,613 -> 1,607`) while preserving every legitimate worker!
+- **Why `Number.RoundDown([Finished Item qty])`?** Human data-entry typos (`1.002`, `2.02`, `2.2`, `1.22`) occur in May, Jun, Jul, Nov 2026 and Apr 2025. Truncating to whole integers restores the exact monthly meal totals (`1,591`, `1,723`, `1,793`, `1,504`).
 
 ---
 
-## 8. Common Student Mistakes Checklist
+## Step 3: Why `Reference` Instead of `Duplicate` in Power Query
+- **What we did**:
+  - `PQ_MFG_Master`, `PQ_Attendance_Master`, and `PQ_Grocery_Master` are **Connection Only** master queries.
+  - `Fact_Meal_KDPA` **references** `PQ_MFG_Master` and `PQ_Attendance_Master`.
+  - `Fact_New_Employee` **references** `Fact_Meal_KDPA`.
+  - `Summary_Monthly` **references** `Fact_Meal_KDPA` and `Fact_Grocery`.
+- **Why**: If you click *Duplicate*, Power Query copies all M steps independently—so if a cleaning rule changes (e.g., adding another site or fixing a column rename), you have to edit it in 3 places. *Reference* creates a single source of truth: fix `PQ_MFG_Master` once, and every downstream table inherits the fix automatically.
 
-- [ ] **Using `ALL(FactTable)` inside `CALCULATE`** instead of column-level `ALL(...)` (accidentally wipes out `Dim_Calendar` filters via DAX table expansion!).
-- [ ] **Returning `0` in DAX for blank attendance cells** instead of setting PivotTable `NullString = "0"` (forces inactive employees and days 29–31 in Feb to appear).
-- [ ] **Omitting `Detail_Remarks` from `Table.Distinct`** (deletes valid multiple contractor meals under `E0154 NEWEMPLOYEE KADAPARA`).
-- [ ] **Leaving `~$*` temp files unfiltered** in `Folder.Files` or failing to trim `"VEG/N VEG "`.
-- [ ] **Using `SUM` over a PivotTable with Grand Totals ON** (double-counts KPIs).
-- [ ] **Leaving `Stop If True` checked** on layered Conditional Formatting rules.
+---
+
+## Step 4: Chronological Ordering & `"Sep"` Locale Trap
+- **Why `"en-US"` in `Text.Start(Date.ToText([Date], "MMM", "en-US"), 3)`?**
+  - Under Indian/UK Windows locales (`en-IN` / `en-GB`), `Date.ToText([Date], "MMM")` outputs **`"Sept"`** (4 letters) instead of `"Sep"` (3 letters)! Using `"en-US"` + `Text.Start(..., 3)` guarantees clean 3-letter months (`Jan..Dec`).
+- **Why `Dim_Date` has `MonthNum` and `Day` as Integer (`Int64.Type`)**:
+  - In `Employee Attendance`, column headers `1..31` sort numerically (`1, 2, ..., 10`, not `1, 10, 11, 2`) because `Day` is stored as `Int64.Type`.
+  - In `Summary Monthly Expense`, `Month` sorts chronologically (`Jan, Feb, Mar, ..., Dec`) by enabling Excel's `SortUsingCustomLists = True` + `AutoSort Ascending` on the PivotField (or `Sort by Column -> MonthNum` in Power Pivot).
+
+---
+
+## Step 5: Why DAX `CALCULATE` + `ALL(...)` Is Required for `[Recovery]`
+Look closely at what happens inside `KDPA Employee Recovery` on `E0172 TANMAY SEN`'s row:
+- `Fact_Meal_KDPA` is filtered to **1 employee** (`TANMAY SEN`: `Meal Count = 1`).
+- `Fact_Grocery` is **NOT** filtered by employee (it only connects to `Dim_Date`), so `[Total Exp]` is **still `60,333`** for the whole month!
+- **Trap**: If you naively wrote `DIVIDE([Total Exp], [Meal Count])`, then on Tanmay Sen's row it would divide `60,333 / 1 = 60,333` per head!
+- **Trap #2**: If you wrote `CALCULATE([Meal Count], ALLEXCEPT(Fact_Meal_KDPA, Fact_Meal_KDPA[Date]))`, VertiPaq removes the expanded relationship filter from `Dim_Date` too—giving `60,333 / 31,755 = INR 1.90`!
+- **The Right Solution**:
+  ```dax
+  DIVIDE(
+      [Total Exp],
+      CALCULATE(
+          [Meal Count],
+          ALL(Fact_Meal_KDPA[Site Code]),
+          ALL(Fact_Meal_KDPA[Site]),
+          ALL(Fact_Meal_KDPA[Department]),
+          ALL(Fact_Meal_KDPA[Operator Code]),
+          ALL(Fact_Meal_KDPA[Operator Desc]),
+          ALL(Fact_Meal_KDPA[Detail_Remarks])
+      ),
+      0
+  )
+  ```
+  This clears **only** the employee/department/site/remarks filters while **keeping** the `Dim_Date` month/year filter (`1,607`), yielding the exact plant-wide rate `60,333 / 1,607 = 37.54387...` (`INR 37.54`), even when a user clicks a `Department` slicer!
+- **Why no `COALESCE`?** `COALESCE` was introduced in newer DAX engines (2020) and crashes older Excel Power Pivot builds (`0x800706BE`). Classic `SUM(Fact_Grocery[Total])` + `IF(NOT(ISBLANK(...)))` works across every Excel version.
+
+---
+
+## Step 6: Why `CUBEVALUE`, `INDEX/MATCH`, `TEXT(NOW())`, and Grand Totals Settings Matter
+- **Why `CUBEVALUE` + `CUBERANKEDMEMBER` for KPI Cards instead of `SUM` or `SUBTOTAL`?**
+  - On `KDPA New Employee Recovery`, the PivotTable only shows `53` meals (`INR 1,990`), yet the KPI card must show the **whole plant's** `Total Meal = INR 60,333` and `Meal Count = 1,607` so management sees the `37.54` rate basis. `CUBEVALUE("ThisWorkbookDataModel", "[Measures].[Total Exp]", Slicer_Month, Slicer_Year)` queries the Data Model directly and reacts live to every Slicer click without ever double-counting PivotTable Grand Totals!
+- **Why Grand Totals are OFF on `Summary Monthly Expense` but ON on the other 4 sheets**:
+  - `Summary Monthly Expense` compares months (`Jan` to `Dec`) and shows `Meal Cost Per Head` (`30.60`..`39.00`). A bottom sum of monthly per-head rates would be meaningless, and `Dec 2026` (`INR 0`) shouldn't drag down an un-weighted sum, so Grand Totals are turned OFF.
+  - On `Employee Attendance`, `KDPA Employee Recovery`, `KDPA New Employee Recovery`, and `Monthly Expense`, Grand Totals provide the exact monthly reconciliation checkpoints (`1,607` meals, `60,333` INR, `53` new-emp meals / `1,990` INR).
+- **Why `INDEX/MATCH` + `TEXT(NOW(), "dd-mm-yy hh:mm")`?**
+  - Management always asks *"How fresh is this PDF?"* `INDEX(tbl_Metadata[Value], MATCH(...))` pulls the ERP `Report generated at` timestamp (`16-Dec-2026 10:01 AM`) and the Grocery workbook's `Date modified` (`07-12-26 20:07`) dynamically from `Data_Staging`, while `TEXT(NOW(), ...)` stamps the exact Excel run time (`Last Run on`).
+
+---
+
+## Step 7: Conditional Formatting & `Stop If True` Unchecked
+- Always write formula-based Conditional Formatting anchored to the **top-left `ActiveCell`** of the selected range (e.g., `=AND($AI4>=45, $A4<>"Total", $A4<>"")` for range `A4:AI150`), using `$` only on the column (`$AI4`, `$A4`) so the row number shifts dynamically across rows `4..150`.
+- Always **uncheck `Stop If True`** so multiple rules (such as high-meal-count highlight + zebra shading or bold thresholds) stack cleanly without blocking each other.
+
+---
+
+## Step 8: Why Each Slicer Exists for Management
+| Slicer | Sheets | Why Management Needs It |
+| :--- | :--- | :--- |
+| `Month` | Sheets 1–4 | Switch all 4 operational tabs simultaneously from `Aug` to any month without touching PivotTable dropdowns. |
+| `Year` | Sheets 1–5 | Compare `2025` vs `2026` (`Summary Monthly Expense` restricts cleanly to `2024–2026`). |
+| `Department` | Sheets 1–2 | Isolate cost centers (`TLROOM`, `KOFFICE`, `MISC`, `ScTLROOM`, etc.) for department head sign-off. |
+| `Operator Desc` | Sheet 1 | Quickly audit an individual employee's daily 1–31 meal calendar during payroll disputes. |
+
+---
+
+## Step 9: Why Macro Buttons (`Page Up`, `Page Down`, `Download a PDF`) Are Added
+- **What**: Three Form Control buttons placed on every sheet, wired to `modNavigation` (`Btn_PageUp`, `Btn_PageDown`, `Btn_DownloadPDF`), with **`PrintObject = False`** (Format Control → Properties → uncheck *Print object*).
+- **Why**:
+  - `Employee Attendance` (60+ rows × 35 columns) and `KDPA Employee Recovery` (60+ rows across 2 pages) require frequent scrolling; **Page Up / Page Down** give one-click navigation.
+  - **Download a PDF** lets any manager export a crisp, Landscape-fitted PDF of the active tab with one click—and because **`PrintObject = False`**, the buttons remain clickable on screen without ever cluttering the exported PDF!
+- **How to add the VBA code** *(if Trust Center blocks COM injection)*:
+  1. Press `Alt + F11` in Excel → `Insert` → `Module`.
+  2. Paste the `modNavigation` code (from `README.md`) and save as `.xlsm`.
+  3. All 15 buttons (`3 per sheet × 5 sheets`) are already assigned to `Btn_PageUp`, `Btn_PageDown`, and `Btn_DownloadPDF`.
+
+---
+
+## Common Student Mistakes Checklist
+- [ ] Hardcoding `"1.INPUT - MFG"` with a normal space instead of handling the non-breaking space (`\u00A0`).
+- [ ] Forgetting to filter out `~$` temporary Excel lock files in `Folder.Files`.
+- [ ] Deduplicating on `(Date, Operator Code)` alone and accidentally deleting valid `E0154` rows that differ by `Detail_Remarks`.
+- [ ] Forgetting `Number.RoundDown` on `Finished Item qty` (leaving `1.002`, `2.02`, `2.2`, `1.22` decimals in meal counts).
+- [ ] Filtering `Fact_Meal_KDPA` on Attendance `Site` instead of ERP `Site Code = "SMJ_KDP"` (dropping `NBKS` & `SMJ_KDP_U3` staff).
+- [ ] Leaving `"VEG/N VEG "` trailing space un-trimmed or keeping future empty rows up to 2029 in `Fact_Grocery`.
+- [ ] Using `ALLEXCEPT(Fact_Meal_KDPA, Fact_Meal_KDPA[Date])` in `[Meal Cost Per Head]` (causing `INR 1.90` instead of `INR 37.54`).
+- [ ] Leaving `PrintObject` checked on macro buttons so buttons print over the PDF.
+- [ ] Forgetting to uncheck `Stop If True` or locking row `$A$4` instead of `$A4` in Conditional Formatting.

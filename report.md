@@ -1,235 +1,271 @@
-# Meal Report MIS — Junior MIS Executive Manual (Pure Excel Menus)
+# Meal Report — Junior MIS Executive Step-by-Step GUI Manual
 
-This manual is designed for Excel users with **zero Power Query or Power Pivot coding knowledge**. Every step below uses **Excel Ribbon clicks, dialog boxes, and point-and-click menus**—no manual M code typing required.
-
----
-
-## 1. Plain-English Overview of the Input Files
-
-1. **Manufacturing Meal Exports (`1.INPUT - MFG\*.xlsx`, 21 files, 44,841 rows):**
-   - `Sheet0` holds daily employee meal punches (`Site Code`, `Start Date`, `End Date`, `Job Order Code`, `Job Card No`, `Date`, `Finished Item Code`, `Finished Item qty`, `Operator Code`, `Operator Desc`, `Detail_Remarks`).
-   - `Information` holds the ERP timestamp (`Report generated at`).
-2. **Kitchen & Grocery Expense File (`3.INPUT GROCERY - KDPA\Meal Details Kdpa.xlsx`):**
-   - `Data_New` holds daily kitchen bills (`DATE`, `VEG/N VEG `, `GROCERY`, `Total`), including `1,354` blank future date rows (`2027–2029`) that we filter out so only the `778` real expense rows remain.
+This manual is written for Excel users who know basic formulas and formatting and want to build the complete **Meal Report** workbook (`Output\Meal Report.xlsm`) using **only Excel Ribbon menus, clicks, and wizards**—no Power Query M coding required!
 
 ---
 
-## 2. One-Time Data Setup (Pure Excel Ribbon Steps)
+## 1. Plain-English Overview of Your Input Files
 
-1. **Load Timestamps (`PQ_Metadata`):** **Data → Get Data → From File → From Folder** (`1.INPUT - MFG`) → filter `.xlsx` and exclude `~$` → sort `Date modified` Descending → keep row 1 → expand `Information` → keep `"Report generated at"`. Repeat for `Meal Details Kdpa.xlsx` `Date modified`, combine into a 2-row table, and **Close & Load To… → Table → `Data_Staging!A1`**.
-2. **Create Connection-Only Masters & Child Tables:**
-   - **MFG Master (`Master_MFG_Raw`):** Connect to `1.INPUT - MFG` folder → expand `Sheet0` → filter blank/`"Site Code"` rows → set Date/Number/Text types → **Trim** text → **Close & Load To… → Only Create Connection**.
-   - **KDPA Meals (`Fact_KDPA_Meals`):** Right-click `Master_MFG_Raw` → **Reference** → filter `Site Code = SMJ_KDP` → select `Site Code, Date, Operator Code, Finished Item qty, Detail_Remarks` → **Remove Duplicates** → **Round Down** `Finished Item qty` (`Meal_Qty`) → merge `Dim_Operator_Dept` (**Home → Merge Queries**, replacing `null` with `"Unassigned"`) → **Add Column → Conditional Column** (`Site`: if `Operator Code = E0154` then `"NBKS"` else `Site Code`; `Is_New_Employee`: if `Operator Code = E0154` and `Detail_Remarks` not blank then `"New Employee"` else `"Regular"`) → **Close & Load To… → Table → `Data_Staging!G1`** + **Add this data to the Data Model**.
-   - **Grocery (`Master_Grocery_Raw` → `Fact_Grocery_Expense`):** Connect to `Meal Details Kdpa.xlsx` (`Data_New`) → **Use First Row as Headers** → trim `"VEG/N VEG "` → filter out rows where both expense columns are `null` → **Replace Values** (`null` → `0`) → recompute `Total_Amt` → **Close & Load To… → Only Create Connection**, then **Reference** to `Data_Staging!Q1` + **Add this data to the Data Model**.
-   - **Dimension Tables (`Dim_Department`, `Dim_Calendar` `2023–2034`, `Fact_Monthly_Summary`):** Format any manual lookup with `Ctrl + T` (or load via Power Query) to `Data_Staging` + **Add this data to the Data Model**.
-3. **Link Tables in Power Pivot Diagram View:** Open **Power Pivot → Manage → Diagram View** and drag:
-   - `Dim_Calendar[Date]` → `Fact_KDPA_Meals[Date]`
-   - `Dim_Calendar[Date]` → `Fact_Grocery_Expense[Date]`
-   - `Dim_Department[Department]` → `Fact_KDPA_Meals[Department]`
-4. Hide the `Data_Staging` tab.
+Before touching Excel, understand the three folders inside `Meal Report\`:
 
----
+1. **`1.INPUT - MFG\`** (21 monthly Excel files):
+   - Every time employees eat at the factory canteen, the ERP system logs one row per person per day in `Sheet0`.
+   - `Information` tells you when the ERP report was generated; `Filters` shows which sites were exported (`SMJ_KDP`, `SMJ_AMTA`, `SMJ_BRLI`).
+   - **Plain-English Columns in `Sheet0`**:
+     - `Site Code`: Plant code (`SMJ_KDP` = Kadapara, `SMJ_AMTA` = Amta, `SMJ_BRLI` = Borali).
+     - `Start Date` / `End Date` / `Date`: Date the meal was served.
+     - `Job Order Code` / `Job Card No`: Daily canteen tracking numbers.
+     - `Finished Item Code`: Always `MEAL`.
+     - `Finished Item qty`: Number of meals taken (`1`, `2`, etc. — occasionally typed as `1.002` or `2.02` by mistake).
+     - `Operator Code` / `Operator Desc`: Employee ID (e.g., `E0013`) and Name (e.g., `ASHOK KUMAR DAS`).
+     - `Detail_Remarks`: Extra worker name when a temporary/new worker eats under the shared code `E0154` (`NEWEMPLOYEE KADAPARA`).
 
-## 3. Sheet 1: `Summary Monthly Expense`
+2. **`2. INPUT ATTENDANCE\ATTENDANCE SHEET HRMS PQ - 5.xlsx`** (Employee Master):
+   - Contains 583 employees with their HR `Code`, `Site` (e.g., `NBKS`, `SMJ_KDP_U2`, `SMJ_KDP_U3`), `Department` (`KOFFICE`, `TLROOM`, `MISC`, etc.), `Name`, `Employee Status`, `Designation Name`, and `Reporting Head`.
+   - We use this table to look up each employee's **`Department`** and HR **`Site`**.
 
-### 3.1 Sheet Header & Top KPI Bar
-- **`A1`:** `="MFG - Report generated at "&INDEX(Data_Staging!B:B,MATCH("MFG_Generated_At",Data_Staging!A:A,0))` (`16-Dec-2026 10:01 AM`)
-- **`E1`:** `="Grocery - "&INDEX(Data_Staging!B:B,MATCH("Grocery_Modified_At",Data_Staging!A:A,0))` (`07-12-26 20:07`)
-- **`G1`:** `="Last Run on - "&TEXT(NOW(),"dd-mm-yy hh:mm")` (Purple bold)
-- *(No separate KPI card on this annual summary sheet.)*
-
-### 3.2 Why This PivotTable Is Created
-Combines monthly KDPA meal counts with monthly kitchen expenses into one 12-month management scorecard so leadership can track **Meal Cost Per Head** across `2024`, `2025`, and `2026`.
-
-### 3.3 Step-by-Step GUI PivotTable Build & Visual Formatting
-1. `A2` → **Insert → PivotTable → From Data Model** (`Fact_Monthly_Summary`).
-2. Rows: `Year`, `Month` (sorted `Jan → Dec`). Values: `Sum Meal Count` (`0`), `Sum Total Exp` (`"INR "#,##0`), `Sum Cost Per Head` (`0.00`).
-3. **PivotTable Design → Report Layout → Show in Tabular Form** + **Repeat All Item Labels**; **Subtotals → Do Not Show**; **Grand Totals → Off for Rows and Columns**.
-4. Style `A2:E2` charcoal `#262626` white bold, **Wrap Text** on `E2`. Apply **Conditional Formatting → Use a formula** on `$A$3:$E$50` (**Stop If True unchecked**): even rows `#F2F2F2`, odd rows `#FFFFFF`, non-blank rows `#D9D9D9` border.
-5. **Page Layout → Landscape**, Fit `1 × 1` page, hide Gridlines.
-
-### 3.4 Exact Slicers Added on This Sheet
-- **`Year` Slicer (`2024`, `2025`, `2026`, 1 column, default `2026`):** Lets executives switch years cleanly without crowding the screen.
-
-### 3.5 PivotTable Output Preview (Exact Headers & Top 5 Output Rows)
-
-| Year | Month | Meal Count | Total Exp | Meal Cost Per Head |
-| :--- | :--- | ---: | ---: | ---: |
-| **2026** | Jan | 1510 | INR 46,211 | 30.60 |
-| **2026** | Feb | 1417 | INR 44,770 | 31.59 |
-| **2026** | Mar | 1532 | INR 49,334 | 32.20 |
-| **2026** | Apr | 1459 | INR 53,383 | 36.59 |
-| **2026** | May | 1591 | INR 54,460 | 34.23 |
-
-### 3.6 Column-by-Column Description
-1. **`Year`:** Calendar year (`2024–2026`) from `Fact_Monthly_Summary` for year-over-year comparison.
-2. **`Month`:** Chronological month (`Jan–Dec`) aligning meal counts and kitchen spend side by side.
-3. **`Meal Count`:** Deduplicated `SMJ_KDP` meal count for that month.
-4. **`Total Exp`:** Combined `Veg/N-Veg + Grocery` expenditure (`INR`).
-5. **`Meal Cost Per Head`:** `Total Exp ÷ Meal Count` (`0.00`), measuring unit canteen cost.
+3. **`3.INPUT GROCERY - KDPA\Meal Details Kdpa.xlsx`** (Daily Kitchen Expense):
+   - `Data_New` records how much money (in INR) was spent each day on **`VEG/N VEG`** (vegetables, fish, meat) and **`GROCERY`** (rice, oil, spices), plus **`Total`**.
 
 ---
 
-## 4. Sheet 2: `Monthly Expense`
+## 2. Step-by-Step Setup Using Pure Excel Menus (Zero M-Code)
 
-### 4.1 Sheet Header & Top KPI Bar
-- **Row 1:** `A1` (`MFG` timestamp), `F1` (`Grocery` timestamp), `J1` (`Last Run on` purple).
-- **KPI Card (`F2:G5`, backed by helper `PT_Monthly_KPI` on `Data_Staging!AJ1` with Grand Totals OFF):**
-  - `Total Meal` (`F3`): `=SUBTOTAL(9,Data_Staging!AL2:AL100)` → **`INR 60,333`**
-  - `Year` (`G3`): **`2026`**
-  - `Month` (`F5`): **`Aug`**
-  - `Meal Cost Per Head` (`G5`): `=IFERROR(F3/SUBTOTAL(9,Data_Staging!AM2:AM100),0)` → **`INR 37.54`**
+### Step A: Load & Clean the Attendance Master (`PQ_Attendance_Master`)
+1. Open a blank Excel workbook and save it as **`Output\Meal Report.xlsm`** (Excel Macro-Enabled Workbook).
+2. Click **Data** → **Get Data** → **From File** → **From Excel Workbook** → select `2. INPUT ATTENDANCE\ATTENDANCE SHEET HRMS PQ - 5.xlsx`.
+3. Select **`Sheet0`** → click **Transform Data**.
+4. In Power Query Editor:
+   - Click **Choose Columns** → keep only: `Code`, `Site`, `Department`, `Name`, `Employee Status`, `Designation Name`, `Department Desc`, `Employee Category`, `Reporting Head`.
+   - Right-click **`Code`** → **Remove Empty** → right-click **`Code`** again → **Remove Duplicates**.
+   - Select text columns → **Transform** → **Format** → **Trim**.
+5. Click **Home** → **Close & Load** → **Close & Load To...** → choose **Only Create Connection** → **OK**.
 
-### 4.2 Why This PivotTable Is Created
-Breaks down each selected month into **day-by-day `VEG/N VEG` vs. `GROCERY` bills** so finance and kitchen supervisors can audit individual shopping dates and daily totals.
+### Step B: Combine & Clean All 21 Meal Files (`PQ_MFG_Master`)
+1. Click **Data** → **Get Data** → **From File** → **From Folder** → browse to `1.INPUT - MFG` → click **Open** → click **Combine & Transform Data**.
+2. Select **`Sheet0`** as the sample object → click **OK**.
+3. Remove the first `Source.Name` column if not needed.
+4. Click the filter arrow on **`Site Code`** → uncheck `(null)`, `(blank)`, and `Grand Total` → **OK**.
+5. Click the **`123` / `ABC`** icon on **`Start Date`**, **`End Date`**, **`Date`** → choose **Date**. Set **`Finished Item qty`** to **Decimal Number**.
+6. Fix fractional quantity typos without typing formulas: click **`Finished Item qty`** → **Transform** ribbon → **Rounding** → **Round Down** → rename or add a column **Add Column** → **Standard** (or change data type to **Whole Number**) named `Meal_Count`.
+7. Replace `null` in **`Detail_Remarks`** with blank `""` (**Transform** → **Replace Values**: leave *Value To Find* = `null`, *Replace With* empty).
+8. Hold `Ctrl` and select **`Site Code`**, **`Date`**, **`Operator Code`**, **`Finished Item qty`**, and **`Detail_Remarks`** → **Home** → **Remove Rows** → **Remove Duplicates** (this removes accidental double-entries so Aug 2026 equals `1,607`!).
+9. Click **Close & Load To...** → **Only Create Connection** → **OK**.
 
-### 4.3 Step-by-Step GUI PivotTable Build & Visual Formatting
-1. `A2` → **Insert → PivotTable → From Data Model**.
-2. Rows: `Dim_Calendar[Date]` (`dd-mm-yy`, right-click → **Sort Newest to Oldest**). Values: `VEG/N VEG`, `GROCERY`, `Total` (`0`).
-3. **Tabular Form**, **Subtotals OFF**, **Grand Totals → On for Columns Only**.
-4. Style `A2:D2` dark navy (`#203764`) white bold; style KPI headers `#9BC2E6` and KPI values `#203764`. Apply CF on `$A$3:$D$40` (**Stop If True unchecked**) for crisp black borders and bold `Grand Total`.
-5. **Page Layout → Landscape**, Fit `1 × 1` page, hide Gridlines.
+### Step C: Create Report Staging Tables & Add to Data Model
+1. Open **Data** → **Queries & Connections** right pane.
+2. Right-click `PQ_MFG_Master` → **Reference** → rename to **`Fact_Meal_KDPA`**:
+   - Filter **`Site Code`** = `SMJ_KDP`.
+   - Click **Home** → **Merge Queries** → choose `PQ_Attendance_Master` → click `Operator Code` on top and `Code` on bottom → Join Kind: **Left Outer** → **OK**.
+   - Click the expand icon (`↔`) on the new `Att` column → check **`Site`** and **`Department`** (uncheck *Use original column name as prefix*) → **OK**.
+   - **Close & Load To...** → choose **Table**, **Existing worksheet** (`Data_Staging!$F$1`), and check **Add this data to the Data Model**!
+3. Right-click `Fact_Meal_KDPA` → **Reference** → rename to **`Fact_New_Employee`**:
+   - Filter `Operator Code` = `E0154` and `Detail_Remarks` ≠ blank.
+   - Keep `Site`, `Operator Desc`, `Detail_Remarks`, `Date`, `Meal_Count` → **Close & Load To...** → **Table** on `Data_Staging!$Q$1` + **Add this data to the Data Model**.
+4. Click **Data** → **Get Data** → **From File** → **From Excel Workbook** → select `Meal Details Kdpa.xlsx` → **`Data_New`** → **Transform Data**:
+   - Keep only `DATE`, `VEG/N VEG `, `GROCERY`, `Total`.
+   - Rename `DATE` to `Date`, `VEG/N VEG ` (remove trailing space) to `VEG/N VEG`.
+   - Set `Date` = Date, others = Decimal/Whole Number.
+   - Filter out rows where both `VEG/N VEG` and `GROCERY` are null/0; replace remaining nulls with `0`.
+   - **Close & Load To...** → **Table** on `Data_Staging!$Z$1` + **Add this data to the Data Model** (name it `Fact_Grocery`).
+5. Create a Calendar table (`Dim_Date`) in Excel (`2023-01-01` to `2034-12-31`, columns `Date`, `Year`, `MonthNum`, `Month`, `Day`, `DayName`), press **`Ctrl + T`** to turn it into an Excel Table named `Dim_Date`, and click **Power Pivot** → **Add to Data Model**.
+6. Create `Summary_Monthly` by referencing/merging monthly grouped `Fact_Meal_KDPA` and `Fact_Grocery` (**Home** → **Group By** on `Year` and `Month`, then **Merge Queries** with **Full Outer** join) and load to `Data_Staging` + Data Model.
+7. Right-click the `Data_Staging` sheet tab → **Hide**.
 
-### 4.4 Exact Slicers Added on This Sheet
-1. **`Month` Slicer (2 columns, `Jan–Dec`, default `Aug`):** Selects any month's daily ledger and updates the KPI card.
-2. **`Year` Slicer (1 column, all 12 years `2023–2034`, default `2026`):** Displays active years (`2024–2026`) alongside planning years (`2023`, `2027–2034`).
+### Step D: Power Pivot Diagram View & Measures
+1. Click **Power Pivot** ribbon → **Manage** → **Diagram View**.
+2. Drag and drop **`Date`** from `Dim_Date` onto **`Date`** in each of these three tables to create 1-to-Many relationships:
+   - `Dim_Date[Date]` → `Fact_Meal_KDPA[Date]`
+   - `Dim_Date[Date]` → `Fact_New_Employee[Date]`
+   - `Dim_Date[Date]` → `Fact_Grocery[Date]`
+3. Switch to **Data View** → `Dim_Date` → click `Month` column → **Home** → **Sort by Column** → select **`MonthNum`** (so `Jan..Dec` always sorts chronologically!).
+4. Click **Power Pivot** → **Measures** → **New Measure** to create:
+   - `Meal Count`: `=SUM(Fact_Meal_KDPA[Meal_Count])`
+   - `Veg_NonVeg_Exp`: `=SUM(Fact_Grocery[VEG/N VEG])`
+   - `Grocery_Exp`: `=SUM(Fact_Grocery[GROCERY])`
+   - `Total Exp`: `=SUM(Fact_Grocery[Total])`
+   - `Meal Cost Per Head`: `=DIVIDE([Total Exp], CALCULATE([Meal Count], ALL(Fact_Meal_KDPA[Site Code]), ALL(Fact_Meal_KDPA[Site]), ALL(Fact_Meal_KDPA[Department]), ALL(Fact_Meal_KDPA[Operator Code]), ALL(Fact_Meal_KDPA[Operator Desc]), ALL(Fact_Meal_KDPA[Detail_Remarks])), 0)`
+   - `Recovery`: `=IF(NOT(ISBLANK([Meal Count])), [Meal Count] * [Meal Cost Per Head])`
+   - `New Emp Meal Count`: `=SUM(Fact_New_Employee[Meal_Count])`
+   - `New Emp Recovery`: `=IF(NOT(ISBLANK([New Emp Meal Count])), [New Emp Meal Count] * [Meal Cost Per Head])`
+   - `Summary Meal Count`, `Summary Total Exp`, `Summary Meal Cost Per Head` on `Summary_Monthly`.
 
-### 4.5 PivotTable Output Preview (Exact Headers & Top 5 Output Rows — Aug 2026)
-
-| Date | VEG/N VEG | GROCERY | Total |
-| :--- | ---: | ---: | ---: |
-| 31-08-26 | 17125 | 0 | 17125 |
-| 30-08-26 | 360 | 0 | 360 |
-| 28-08-26 | 900 | 0 | 900 |
-| 26-08-26 | 800 | 0 | 800 |
-| 25-08-26 | 0 | 5352 | 5352 |
-
-*(Bottom `Grand Total` row: `30735 | 29598 | 60333` across 22 active rows.)*
-
-### 4.6 Column-by-Column Description
-1. **`Date`:** Daily kitchen purchase date sorted newest-to-oldest (`31-08-26` → `01-08-26`).
-2. **`VEG/N VEG`:** Daily spend on perishables (vegetables, fish, meat).
-3. **`GROCERY`:** Daily spend on dry rations and bulk staples.
-4. **`Total`:** Combined daily bill (`VEG/N VEG + GROCERY`), reconciling to `INR 60,333`.
-
----
-
-## 5. Sheet 3: `Employee Attendance`
-
-### 5.1 Sheet Header & Top KPI Bar
-- **Row 1:** `A1` (`MFG` timestamp), `N1` (`Grocery` timestamp), `AA1` (`Last Run on`), `AR1` (`=AK4&"'"&AL4` → `Aug'2026`).
-- **KPI Card (`AK3:AM6`):** `Month` (`Aug`), `Year` (`2026`), `Meal Cost Per Head` (`INR 37.54`), `Total Meal` (`INR 60,333`), `Meal Count` (`1607`).
-
-### 5.2 Why This PivotTable Is Created
-Provides HR and supervisors a **31-day attendance matrix** showing exactly how many meals (`0`, `1`, `2`, `4`) each KDPA employee took on every calendar day and weekday (`Sa`, `Su`, `Mo`…).
-
-### 5.3 Step-by-Step GUI PivotTable Build & Visual Formatting
-1. `A2` → **Insert → PivotTable → From Data Model**.
-2. Rows: `Department`, `Operator Code`, `Operator Desc`. Columns: `Day` (`1..31`), `Weekday` (`Sa..Mo`). Values: `Meal Count` (`0`).
-3. **Tabular Form**, **Repeat All Item Labels**, **Subtotals OFF**, **Grand Totals ON for Rows and Columns** (`GrandTotalName = "Total"`).
-4. **PivotTable Options → For empty cells show: `0`**. Hide Row `2` field-header row so Days (`1..31`) sit cleanly above Weekdays (`Sa..Mo`). Style dark navy (`#203764`) headers, add CF rules (`Stop If True` unchecked) for light gridlines and bold `Total` row.
-5. **Page Layout → Landscape**, Fit `1 × 1` page, hide Gridlines.
-
-### 5.4 Exact Slicers Added on This Sheet
-1. **`Month` (2 cols, `Jan–Dec`, `Aug`)** — selects reporting month.
-2. **`Year` (2 cols, `2023–2034`, `2026`)** — selects reporting year.
-3. **`Department` (3 cols, all 16 items from `Dim_Department`)** — filters by department (shows `AOFFICE`, `APLASTIC`, `ScP12B`, `ScSales`, `SubratM` grayed out).
-4. **`Operator Desc` (2 cols)** — filters individual employees.
-
-### 5.5 PivotTable Output Preview (Exact Headers & Top 5 Output Rows — Aug 2026)
-
-| Department | Operator Code | Operator Desc | 1 (Sa) | 2 (Su) | 3 (Mo) | 4 (Tu) | 5 (We) | … | Total |
-| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :-: | ---: |
-| **BOFFICE** | **E0172** | TANMAY SEN | 0 | 0 | 0 | 0 | 0 | … | 1 |
-| **KOFFICE** | **E0013** | ASHOK KUMAR DAS | 1 | 0 | 0 | 1 | 1 | … | 17 |
-| **KOFFICE** | **E0031** | JOYDEV SADHUKHAN | 1 | 0 | 1 | 1 | 1 | … | 24 |
-| **KOFFICE** | **E0042** | PRAHLLAD DAS | 1 | 0 | 1 | 1 | 1 | … | 25 |
-| **KOFFICE** | **E0154** | NEWEMPLOYEE KADAPARA | 1 | 2 | 2 | 2 | 4 | … | 53 |
-
-### 5.6 Column-by-Column Description
-1. **`Department`:** Employee department (`BOFFICE`, `KOFFICE`, `MISC`, etc.) for departmental grouping.
-2. **`Operator Code`:** Unique ERP employee ID (`E0172`, `E0013`, etc.) to distinguish employees unambiguously.
-3. **`Operator Desc`:** Employee full name for supervisor readability.
-4. **`1`–`31` (`Sa`–`Mo`):** Calendar day number and 2-letter weekday showing daily meals consumed (`0` when absent).
-5. **`Total`:** Monthly total meals consumed per employee (and daily column totals summing to `1607`).
+### Step E: Create the 3 Macro Buttons on Every Sheet (`Page Up`, `Page Down`, `Download a PDF`)
+1. Enable the **Developer** tab (`File` → `Options` → `Customize Ribbon` → check **Developer**).
+2. Press **`Alt + F11`** → **Insert** → **Module** → paste the `modNavigation` VBA code (`Btn_PageUp`, `Btn_PageDown`, `Btn_DownloadPDF` from `README.md`) → close VBA Editor.
+3. On each of the 5 report sheets:
+   - Click **Developer** → **Insert** → **Button (Form Control)** (top-left icon under Form Controls).
+   - Draw 3 buttons neatly below/beside your slicers.
+   - Assign macro **`Btn_PageUp`** and type **`Page Up`**; assign **`Btn_PageDown`** and type **`Page Down`**; assign **`Btn_DownloadPDF`** and type **`Download a PDF`**.
+   - Right-click each button → **Format Control** → **Properties** tab → **uncheck `Print object`** so buttons never appear when exporting PDFs!
 
 ---
 
-## 6. Sheet 4: `KDPA Employee Recovery`
-
-### 6.1 Sheet Header & Top KPI Bar
-- **Row 1:** `A1` (`MFG`), `E1` (`Grocery`), `H1` (`Last Run on` purple), `L1` (`Aug'2026`).
-- **KPI Card (`H3:J6`):** `Month` (`Aug`), `Year` (`2026`), `Meal Cost Per Head` (`INR 37.54`), `Total Meal` (`INR 60,333`), `Meal Count` (`1607`).
-
-### 6.2 Why This PivotTable Is Created
-Calculates the exact **payroll meal deduction (`Recovery`)** for every active KDPA employee by multiplying their monthly `Meal count` by the month's `Meal Cost Per Head`.
-
-### 6.3 Step-by-Step GUI PivotTable Build & Visual Formatting
-1. `A2` → **Insert → PivotTable → From Data Model**.
-2. Rows: `Site Code`, `Department`, `Operator Code`, `Operator Desc`. Values: `Meal Count` (`Meal count`, `0`), `Recovery` (`0`).
-3. **Tabular Form**, **Repeat All Item Labels**, **Subtotals OFF**, **Column Grand Totals ON**.
-4. Style `A2:F2` dark navy (`#203764`) white bold; bold `Site Code` & `Department`; add CF (`Stop If True` unchecked) for light borders and bold `Grand Total`.
-5. **Page Layout → Landscape**, Width = `1 page`, Height = `Automatic`, **Print Titles → Rows to repeat at top: `$2:$2`** (spans 2 pages cleanly).
-
-### 6.4 Exact Slicers Added on This Sheet
-1. **`Month` (2 cols, `Jan–Dec`, `Aug`)** — chooses payroll month.
-2. **`Year` (1 col, `2023–2034`, `2026`)** — chooses payroll year.
-3. **`Department` (1 col, all 16 items)** — filters recovery statement by department.
-
-### 6.5 PivotTable Output Preview (Exact Headers & Top 5 Output Rows — Aug 2026)
-
-| Site Code | Department | Operator Code | Operator Desc | Meal count | Recovery |
-| :--- | :--- | :--- | :--- | ---: | ---: |
-| **SMJ_KDP** | **BOFFICE** | E0172 | TANMAY SEN | 1 | 38 |
-| **SMJ_KDP** | **KOFFICE** | E0013 | ASHOK KUMAR DAS | 17 | 638 |
-| **SMJ_KDP** | **KOFFICE** | E0031 | JOYDEV SADHUKHAN | 24 | 901 |
-| **SMJ_KDP** | **KOFFICE** | E0042 | PRAHLLAD DAS | 25 | 939 |
-| **SMJ_KDP** | **KOFFICE** | E0154 | NEWEMPLOYEE KADAPARA | 53 | 1990 |
-
-*(Bottom `Grand Total`: `1607 | 60333` across 60 employees.)*
-
-### 6.6 Column-by-Column Description
-1. **`Site Code`:** ERP plant code (`SMJ_KDP`) confirming Kadapara site scope.
-2. **`Department`:** Department grouping for payroll cost-center allocation.
-3. **`Operator Code`:** Unique employee ID used by HR payroll systems.
-4. **`Operator Desc`:** Employee name on the recovery slip.
-5. **`Meal count`:** Total deduplicated meals consumed in the selected month.
-6. **`Recovery`:** `Meal count × Meal Cost Per Head` rounded to nearest rupee (`Grand Total = 60333`).
+## 3. Sheet-by-Sheet Build & Output Reference
 
 ---
 
-## 7. Sheet 5: `KDPA New Employee Recovery`
+### Sheet 1: `Employee Attendance`
 
-### 7.1 Sheet Header & Top KPI Bar
-- **Row 1:** `A1` (`MFG`), `E1` (`Grocery`), `H1` (`Last Run on` purple), `K1` (`Aug'2026`).
-- **KPI Card (`G2:I5`):** `Month` (`Aug`), `Year` (`2026`), `Meal Cost Per Head` (`INR 37.54`), `Total Meal` (`INR 60,333`), `Meal Count` (`1607`).
+1. **Sheet Header & Top KPI Bar Formulas / Totals**:
+   - `A1`: `="MFG - Report generated at " & INDEX(tbl_Metadata[Value], MATCH("MFG_Generated_At", tbl_Metadata[Key], 0))` → `MFG - Report generated at 16-Dec-2026 10:01 AM`
+   - `N1`: `="Grocery - " & INDEX(tbl_Metadata[Value], MATCH("Grocery_Modified_At", tbl_Metadata[Key], 0))` → `Grocery - 07-12-26 20:07`
+   - `V1`: `="Last Run on - " & TEXT(NOW(), "dd-mm-yy hh:mm")` (Purple font)
+   - `AP1`: `=IF(CUBESETCOUNT(Slicer_Month)=1,CUBERANKEDMEMBER("ThisWorkbookDataModel",Slicer_Month,1),"All")&"'"&IF(CUBESETCOUNT(Slicer_Year)=1,CUBERANKEDMEMBER("ThisWorkbookDataModel",Slicer_Year,1),"All")` → `Aug'2026`
+   - **KPI Box (`AK2:AM5`)**: `Month` = `Aug` (`CUBERANKEDMEMBER`), `Year` = `2026`, `Meal Cost Per Head` = **`INR 37.54`**, `Total Meal` = **`INR 60,333`**, `Meal Count` = **`1607`**.
+2. **Reason from Main Input Data Why This PivotTable Is Created**:
+   - Management needs a day-by-day attendance matrix (`1` to `31`) for every Kadapara (`SMJ_KDP`) employee grouped by `Department` so supervisors can spot double-meals (`2`), missing punches (`0`), and weekend staffing at a glance.
+3. **Step-by-Step GUI PivotTable Build & Visual Formatting**:
+   - **Insert** → **PivotTable** → **From Data Model** → place at `Employee Attendance!$A$2`.
+   - Drag `Fact_Meal_KDPA[Department]`, `Operator Code`, `Operator Desc` to **Rows**; `Dim_Date[Day]`, `Dim_Date[DayName]` to **Columns**; `Meal Count` to **Values**.
+   - **Design** tab → **Report Layout** → **Show in Tabular Form** & **Repeat All Item Labels**; **Subtotals** → **Do Not Show Subtotals**; **Grand Totals** → **On for Rows and Columns**; choose **Pivot Style Medium 2** and uncheck **Row Headers**; rename `Grand Total` cell to `Total`.
+   - Right-click inside PivotTable → **PivotTable Options** → check **For empty cells show: `0`**.
+   - Select `A4:AI150` → **Home** → **Conditional Formatting** → **New Rule** → **Use a formula**: `=AND($AI4>=45, $A4<>"Total", $A4<>"")`, apply soft fill, and uncheck **Stop If True**.
+   - **Page Layout** → **Orientation: Landscape**, **Width: 1 page**, **Height: 1 page**. Add the 3 non-printing macro buttons below the slicers.
+4. **Exact Slicers Added**:
+   - `Month` (2 cols: `Jan`–`Dec`) — switch report month.
+   - `Year` (2 cols: `2023`–`2034`) — switch financial/calendar year.
+   - `Department` (3 cols: 16 KDPA departments) — filter by cost center (`KOFFICE`, `TLROOM`, etc.).
+   - `Operator Desc` (2 cols: employee names) — inspect individual staff meal logs.
+5. **PivotTable Output Preview (Exact Headers & Top 5 Output Rows — Aug 2026)**:
+   | Department | Operator Code | Operator Desc | 1 (Sa) | 2 (Su) | 3 (Mo) | 4 (Tu) | 5 (We) | ... | 31 (Mo) | Total |
+   | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+   | `BOFFICE` | `E0172` | `TANMAY SEN` | 0 | 0 | 0 | 0 | 0 | ... | 0 | 1 |
+   | `KOFFICE` | `E0013` | `ASHOK KUMAR DAS` | 1 | 0 | 0 | 1 | 1 | ... | 0 | 17 |
+   | `KOFFICE` | `E0031` | `JOYDEV SADHUKHAN` | 1 | 0 | 1 | 1 | 1 | ... | 1 | 24 |
+   | `KOFFICE` | `E0042` | `PRAHLLAD DAS` | 1 | 0 | 1 | 1 | 1 | ... | 1 | 25 |
+   | `KOFFICE` | `E0154` | `NEWEMPLOYEE KADAPARA` | 1 | 2 | 2 | 2 | 2 | ... | 2 | 53 |
+   *(Bottom `Total` row: `50 | 29 | 62 | 67 | 69 | ... | 61 | 1607`)*
+6. **Column-by-Column Description**:
+   - `Department`: HR department from Attendance Sheet; enables department-level attendance audits.
+   - `Operator Code`: Unique HRMS employee ID; prevents confusion between employees with identical names (e.g., two `BISWAJIT MONDAL`s).
+   - `Operator Desc`: Employee full name for human readability.
+   - `1..31` / `Sa..Mo`: Calendar day number and weekday name; highlights weekday vs Sunday meal counts.
+   - `Total`: Row-wise total meals per employee and column-wise daily canteen headcount (`1,607`).
 
-### 7.2 Why This PivotTable Is Created
-Temporary/new contractor workers (`E0154 NEWEMPLOYEE KADAPARA`) are booked under one shared ERP code (`53` meals = `1,990` in Aug 2026). This sheet breaks down that `53`-meal lump sum by **`Detail_Remarks`** so each individual contractor/new worker can be billed accurately under `Site = NBKS`.
+---
 
-### 7.3 Step-by-Step GUI PivotTable Build & Visual Formatting
-1. `A2` → **Insert → PivotTable → From Data Model**.
-2. Rows: `Site`, `Operator Desc`, `Detail_Remarks`. Values: `New Emp Meal Count` (`Meal Count`, `0`), `New Emp Recovery` (`Recovery`, `0`).
-3. **Tabular Form**, **Repeat All Item Labels**, **Subtotals OFF**, **Column Grand Totals ON**.
-4. Style `A2:E2` dark navy (`#203764`) white bold; add CF (`Stop If True` unchecked) for borders and bold `Grand Total`.
-5. **Page Layout → Landscape**, Fit `1 × 1` page, hide Gridlines.
+### Sheet 2: `KDPA Employee Recovery`
 
-### 7.4 Exact Slicers Added on This Sheet
-1. **`Month` (2 cols, `Jan–Dec`, `Aug`)** — filters contractor meals by month.
-2. **`Year` (1 col, `2023–2034`, `2026`)** — filters contractor meals by year.
+1. **Sheet Header & Top KPI Bar Formulas / Totals**:
+   - `A1` (`MFG - Report generated at ...`), `E1` (`Grocery - ...`), `G1` (`Last Run on - ...`), `K1` (`Aug'2026`).
+   - **KPI Box (`G2:I5`)**: `Month = Aug`, `Year = 2026`, `Meal Cost Per Head = INR 37.54`, `Total Meal = INR 60,333`, `Meal Count = 1607`.
+2. **Reason from Main Input Data Why This PivotTable Is Created**:
+   - Payroll needs a clean per-employee monthly deduction summary multiplying each KDPA diner's `Meal count` by the plant's monthly per-head meal cost (`INR 37.54387...`) so total deductions reconcile to the exact grocery spend (`INR 60,333`).
+3. **Step-by-Step GUI PivotTable Build & Visual Formatting**:
+   - **Insert** → **PivotTable** → **From Data Model** at `KDPA Employee Recovery!$A$2`.
+   - Drag `Site Code`, `Department`, `Operator Code`, `Operator Desc` to **Rows**; `Meal Count` (rename `Meal count`, format `0`) and `Recovery` (format `0`) to **Values**.
+   - **Design** → **Tabular Form**, **Repeat All Item Labels**, **Subtotals: Do Not Show**, **Grand Totals: On for Columns Only**, **Pivot Style Medium 2**.
+   - **Page Layout** → **Landscape**, **Width: 1 page**, **Height: Automatic**, **Print Titles → Rows to repeat at top: `$1:$2`**. Place 3 non-printing macro buttons below slicers.
+4. **Exact Slicers Added**:
+   - `Month` (2 cols), `Year` (1 col), `Department` (1 col) — synced with Sheet 1 so HR/Payroll can filter by month or department and export department-wise recovery slips.
+5. **PivotTable Output Preview (Exact Headers & Top 5 Output Rows — Aug 2026)**:
+   | Site Code | Department | Operator Code | Operator Desc | Meal count | Recovery |
+   | :--- | :--- | :--- | :--- | ---: | ---: |
+   | `SMJ_KDP` | `BOFFICE` | `E0172` | `TANMAY SEN` | 1 | 38 |
+   | `SMJ_KDP` | `KOFFICE` | `E0013` | `ASHOK KUMAR DAS` | 17 | 638 |
+   | `SMJ_KDP` | `KOFFICE` | `E0031` | `JOYDEV SADHUKHAN` | 24 | 901 |
+   | `SMJ_KDP` | `KOFFICE` | `E0042` | `PRAHLLAD DAS` | 25 | 939 |
+   | `SMJ_KDP` | `KOFFICE` | `E0154` | `NEWEMPLOYEE KADAPARA` | 53 | 1990 |
+   *(Grand Total: `1607` meals, `60333` Recovery)*
+6. **Column-by-Column Description**:
+   - `Site Code`: ERP plant filter (`SMJ_KDP`) confirming Kadapara canteen scope.
+   - `Department`: Cost center for payroll posting.
+   - `Operator Code`: Unique payroll employee ID.
+   - `Operator Desc`: Employee name.
+   - `Meal count`: Total meals eaten by that employee in the selected month.
+   - `Recovery`: INR amount to deduct (`Meal count × Meal Cost Per Head`), summing to `60,333`.
 
-### 7.5 PivotTable Output Preview (Exact Headers & All Output Rows — Aug 2026)
+---
 
-| Site | Operator Desc | Detail_Remarks | Meal Count | Recovery |
-| :--- | :--- | :--- | ---: | ---: |
-| **NBKS** | **NEWEMPLOYEE KADAPARA** | AMAL MISTRI | 1 | 38 |
-| **NBKS** | **NEWEMPLOYEE KADAPARA** | TUSHAR KANTI JANA | 51 | 1915 |
-| **NBKS** | **NEWEMPLOYEE KADAPARA** | WOOD MISTRI | 1 | 38 |
-| **Grand Total** | | | **53** | **1990** |
+### Sheet 3: `KDPA New Employee Recovery`
 
-### 7.6 Column-by-Column Description
-1. **`Site`:** Contractor billing site (`NBKS`) assigned to generic new-employee code `E0154`.
-2. **`Operator Desc`:** Shared ERP operator name (`NEWEMPLOYEE KADAPARA`) tying back to `KDPA Employee Recovery` row 7 (`53 | 1990`).
-3. **`Detail_Remarks`:** Individual worker/contractor name entered at the canteen punch (`AMAL MISTRI`, `TUSHAR KANTI JANA`, `WOOD MISTRI`).
-4. **`Meal Count`:** Deduplicated meals per individual remarks entry (`53` total).
-5. **`Recovery`:** Individual rupee deduction (`Meal Count × ₹37.54387...`), reconciling to `1990` in `KDPA Employee Recovery`.
+1. **Sheet Header & Top KPI Bar Formulas / Totals**:
+   - `A1` (`MFG - ...`), `D1` (`Grocery - ...`), `G1` (`Last Run on - ...`), `M1` (`Aug'2026`).
+   - **KPI Box (`G2:I5`)**: `Aug | 2026 | INR 37.54 | INR 60,333 | 1607`.
+2. **Reason from Main Input Data Why This PivotTable Is Created**:
+   - On Sheet 2, `E0154 NEWEMPLOYEE KADAPARA` appears as one lump-sum row (`53` meals / `INR 1,990`). Because temporary/new hires haven't received individual IDs yet, their actual names are typed into `Detail_Remarks`—this sheet splits that `53`-meal lump sum into individual workers for contractor/new-hire recovery.
+3. **Step-by-Step GUI PivotTable Build & Visual Formatting**:
+   - **Insert** → **PivotTable** → **From Data Model** at `KDPA New Employee Recovery!$A$2`.
+   - Drag `Fact_New_Employee[Site]`, `Operator Desc`, `Detail_Remarks` to **Rows**; `New Emp Meal Count` (`Meal Count`) and `New Emp Recovery` (`Recovery`) to **Values**.
+   - **Design** → **Tabular Form**, **Repeat All Item Labels**, **Subtotals OFF**, **Grand Totals: On for Columns Only**, **Pivot Style Medium 2**.
+   - **Page Layout** → Landscape, 1 page wide × 1 page tall. Place 3 non-printing macro buttons below the KPI box.
+4. **Exact Slicers Added**:
+   - `Month` (2 cols) and `Year` (1 col) — synced with Sheets 1–2 so HR can inspect temporary worker meal splits for any selected month.
+5. **PivotTable Output Preview (Exact Headers & All Output Rows — Aug 2026)**:
+   | Site | Operator Desc | Detail_Remarks | Meal Count | Recovery |
+   | :--- | :--- | :--- | ---: | ---: |
+   | `NBKS` | `NEWEMPLOYEE KADAPARA` | `AMAL MISTRI` | 1 | 38 |
+   | `NBKS` | `NEWEMPLOYEE KADAPARA` | `TUSHAR KANTI JANA` | 51 | 1915 |
+   | `NBKS` | `NEWEMPLOYEE KADAPARA` | `WOOD MISTRI` | 1 | 38 |
+   | **Grand Total** | | | **53** | **1990** |
+6. **Column-by-Column Description**:
+   - `Site`: HR site from Attendance Sheet (`NBKS`) identifying the contractor/new-hire entity for `E0154`.
+   - `Operator Desc`: Confirms all rows belong to the shared `NEWEMPLOYEE KADAPARA` bucket.
+   - `Detail_Remarks`: Actual worker/contractor name captured at the canteen counter.
+   - `Meal Count`: Meals eaten by that temporary worker (`53` total).
+   - `Recovery`: INR recovery per worker using the plant-wide `37.54` rate (`1,990` total).
+
+---
+
+### Sheet 4: `Monthly Expense`
+
+1. **Sheet Header & Top KPI Bar Formulas / Totals**:
+   - `A1` (`MFG - ...`), `E1` (`Grocery - ...`), `I1` (`Last Run on - ...`).
+   - **KPI Box (`F2:G5`)**: `Total Meal = INR 60,333`, `Year = 2026`, `Month = Aug`, `Meal Cost Per Head = INR 37.54`.
+2. **Reason from Main Input Data Why This PivotTable Is Created**:
+   - Finance needs a date-by-date kitchen purchase audit splitting daily expenses between `VEG/N VEG` (perishables) and `GROCERY` (dry staples), excluding non-purchase dates and sorting latest purchases at the top.
+3. **Step-by-Step GUI PivotTable Build & Visual Formatting**:
+   - **Insert** → **PivotTable** → **From Data Model** at `Monthly Expense!$A$2`.
+   - Drag `Dim_Date[Date]` to **Rows** (format `dd-mm-yy`; click filter arrow → **Sort Z to A / Newest to Oldest**).
+   - Drag `Veg_NonVeg_Exp` (rename `VEG/N VEG`), `Grocery_Exp` (rename `GROCERY`), and `Total Exp` (rename `Total`) to **Values** (format `0`).
+   - **PivotTable Options** → **For empty cells show: `0`**. **Design** → **Tabular Form**, **Grand Totals: On for Columns Only**, **Pivot Style Medium 2** + **Home** → **Borders** → **All Borders**.
+   - **Page Layout** → Landscape, 1 page wide × 1 page tall. Add 3 non-printing macro buttons below KPI card.
+4. **Exact Slicers Added**:
+   - `Month` (2 cols) and `Year` (1 col) — lets Finance view daily kitchen bills for any month/year while keeping the `Meal Cost Per Head` KPI updated.
+5. **PivotTable Output Preview (Exact Headers & Top 5 Output Rows — Aug 2026)**:
+   | Date | VEG/N VEG | GROCERY | Total |
+   | :--- | ---: | ---: | ---: |
+   | `31-08-26` | 17125 | 0 | 17125 |
+   | `30-08-26` | 360 | 0 | 360 |
+   | `28-08-26` | 900 | 0 | 900 |
+   | `26-08-26` | 800 | 0 | 800 |
+   | `25-08-26` | 0 | 5352 | 5352 |
+   *(Grand Total: `VEG/N VEG = 30735 | GROCERY = 29598 | Total = 60333`)*
+6. **Column-by-Column Description**:
+   - `Date`: Purchase date in `dd-mm-yy` format, sorted descending so recent bills appear first.
+   - `VEG/N VEG`: Daily perishable food purchase amount (`30,735` total).
+   - `GROCERY`: Daily dry-ration/staple purchase amount (`29,598` total).
+   - `Total`: Daily combined kitchen expenditure (`60,333` total).
+
+---
+
+### Sheet 5: `Summary Monthly Expense`
+
+1. **Sheet Header & Top KPI Bar Formulas / Totals**:
+   - `A1` (`MFG - ...`), `E1` (`Grocery - ...`), `H1` (`Last Run on - ...`). (No side KPI box—the PivotTable itself serves as the annual executive scorecard.)
+2. **Reason from Main Input Data Why This PivotTable Is Created**:
+   - Senior management needs a 12-month trend view (`Jan`–`Dec`) comparing canteen volume (`Meal Count`), total spend (`Total Exp`), and unit inflation (`Meal Cost Per Head`) across the entire year on one compact table.
+3. **Step-by-Step GUI PivotTable Build & Visual Formatting**:
+   - **Insert** → **PivotTable** → **From Data Model** at `Summary Monthly Expense!$A$2`.
+   - Drag `Summary_Monthly[Year]` and `Summary_Monthly[Month]` to **Rows**; `Summary Meal Count` (`Meal Count`, format `0`), `Summary Total Exp` (`Total Exp`, custom format `"INR "#,##0`), and `Summary Meal Cost Per Head` (`Meal Cost Per Head`, format `0.00`) to **Values**.
+   - **Design** → **Tabular Form**, **Repeat All Item Labels**, **Subtotals OFF**, **Grand Totals: Off for Rows and Columns**, **Pivot Style Medium 15** (charcoal/black header), uncheck **Row Headers**.
+   - Sort `Month` chronologically (`Jan`–`Dec`). Select `A3:E20` → **Conditional Formatting** → **Use a formula**: `=AND($E3>=37, $A3<>"")`, Bold font, uncheck **Stop If True**.
+   - **Page Layout** → Landscape, 1 page wide × 1 page tall. Place 3 non-printing macro buttons below the `Year` slicer.
+4. **Exact Slicers Added**:
+   - `Year` (1 col: `2024`, `2025`, `2026`, selected `2026`) — switches the annual trend scorecard between years cleanly without showing empty future years.
+5. **PivotTable Output Preview (Exact Headers & Top 5 Output Rows — 2026)**:
+   | Year | Month | Meal Count | Total Exp | Meal Cost Per Head |
+   | ---: | :--- | ---: | ---: | ---: |
+   | 2026 | `Jan` | 1510 | INR 46,211 | 30.60 |
+   | 2026 | `Feb` | 1417 | INR 44,770 | 31.59 |
+   | 2026 | `Mar` | 1532 | INR 49,334 | 32.20 |
+   | 2026 | `Apr` | 1459 | INR 53,383 | 36.59 |
+   | 2026 | `May` | 1591 | INR 54,460 | 34.23 |
+   *(Through `Aug: 1607 | INR 60,333 | 37.54` ... `Nov: 1504 | INR 57,013 | 37.91` ... `Dec: 734 | INR 0 | 0.00`)*
+6. **Column-by-Column Description**:
+   - `Year`: Calendar year (`2026`) repeated for clean row reading.
+   - `Month`: Chronological 3-letter month (`Jan`–`Dec`) for seasonal comparison.
+   - `Meal Count`: Total KDPA meals served that month (`1,510` in Jan, `1,607` in Aug, `734` in Dec).
+   - `Total Exp`: Total monthly kitchen spend formatted in `INR` (`INR 46,211` in Jan, `INR 60,333` in Aug, `INR 0` in Dec before grocery upload).
+   - `Meal Cost Per Head`: Unit cost per meal (`Total Exp ÷ Meal Count`), allowing management to track food cost inflation from `30.60` (Jan) to `39.00` (Oct).
