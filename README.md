@@ -391,53 +391,67 @@ End Sub
   - **Rows**: `Fact_Meal_KDPA[Department]`, `Fact_Meal_KDPA[Operator Code]`, `Fact_Meal_KDPA[Operator Desc]`
   - **Columns**: `Dim_Date[Day]`, `Dim_Date[DayName]`
   - **Values**: `[Measures].[Meal Count]` (caption `" "`, format `"0"`)
-- **Top Header Formulas (Row 1)**:
+  - **Column Widths**: `A=12`, `B=13`, `C=28`, `D:AH=3.3`, `AI=5.5`, `AJ=2.0`, `AK=11`, `AL=11`, `AM=16`.
+- **Top Header Formulas (Row 1, Calibri 9pt Bold, RowHeight `18`)**:
   - `A1`: `="MFG - Report generated at " & INDEX(tbl_Metadata[Value], MATCH("MFG_Generated_At", tbl_Metadata[Key], 0))`
   - `N1`: `="Grocery - " & INDEX(tbl_Metadata[Value], MATCH("Grocery_Modified_At", tbl_Metadata[Key], 0))`
   - `V1`: `="Last Run on - " & TEXT(NOW(), "dd-mm-yy hh:mm")` (Purple `#7030A0` Bold)
   - `AP1`: `=IF(CUBESETCOUNT(Slicer_Month)=1,CUBERANKEDMEMBER("ThisWorkbookDataModel",Slicer_Month,1),"All")&"'"&IF(CUBESETCOUNT(Slicer_Year)=1,CUBERANKEDMEMBER("ThisWorkbookDataModel",Slicer_Year,1),"All")`
-- **KPI Card (`AK2:AM5`)**:
+- **KPI Card (`AK2:AM5`, Calibri 9pt Bold White; headers `#205076`, values `#16365C`)**:
+  - `AK2:AM2`: `Month` | `Year` | `Meal Cost Per Head`
   - `AK3`: `=IF(CUBESETCOUNT(Slicer_Month)=1,CUBERANKEDMEMBER("ThisWorkbookDataModel",Slicer_Month,1),"All")` → `Aug`
   - `AL3`: `=IF(CUBESETCOUNT(Slicer_Year)=1,CUBERANKEDMEMBER("ThisWorkbookDataModel",Slicer_Year,1),"All")` → `2026`
   - `AM3`: `=CUBEVALUE("ThisWorkbookDataModel","[Measures].[Meal Cost Per Head]",Slicer_Month,Slicer_Year)` (format `"INR "#,##0.00`) → `INR 37.54`
+  - `AK4:AL4`: `Total Meal` | `Meal Count`
   - `AK5`: `=CUBEVALUE("ThisWorkbookDataModel","[Measures].[Total Exp]",Slicer_Month,Slicer_Year)` (format `"INR "#,##0`) → `INR 60,333`
   - `AL5`: `=CUBEVALUE("ThisWorkbookDataModel","[Measures].[Meal Count]",Slicer_Month,Slicer_Year)` (format `"0"`) → `1607`
-- **Conditional Formatting (`A4:AI150`)**: `=AND($AI4>=45, $A4<>"Total", $A4<>"")`, soft tint, `StopIfTrue = False`.
-- **Slicers**: `Month` (2 cols), `Year` (2 cols), `Department` (3 cols), `Operator Desc` (2 cols).
+- **Conditional Formatting (`A4:AI150`)**: `=AND($AI4>=45, $A4<>"Total", $A4<>"")`, soft tint (`0xF7EFE6`), `StopIfTrue = False`.
+- **Slicers & Macro Buttons**:
+  - `Month` (`Slicer_Month`, 2 cols, `W=115, H=165`), `Year` (`Slicer_Year`, 2 cols, `W=115, H=165`) — connected via **Report Connections** to `pt_EmpAttendance`, `pt_EmpRecovery`, `pt_NewEmpRecovery`, `pt_MonthlyExpense`.
+  - `Department` (3 cols, `W=237, H=155`), `Operator Desc` (2 cols, `W=237, H=220`).
+  - 3 non-printing Form Control buttons (`Page Up`, `Page Down`, `Download a PDF`, `PrintObject = False`) below `Operator Desc` (`Top=658, Left=AK`).
+- **Print Setup**: Landscape, A4, Narrow margins, Fit 1 page wide × 1 page tall.
 - **Verified Aug 2026 Totals**: `1,607` meals across 60 operators; daily totals `50, 29, 62, ..., 61`.
 
 ### Sheet 2: `KDPA Employee Recovery`
-- **PivotTable**: `pt_EmpRecovery` (`$A$2:$F$63`), Tabular Form, Repeat All Item Labels ON, Subtotals OFF, Column Grand Total ON, Row Grand OFF, `PivotStyleMedium2`.
-  - **Rows**: `Site Code`, `Department`, `Operator Code`, `Operator Desc`
+- **PivotTable**: `pt_EmpRecovery` (`$A$2:$F$63`), Tabular Form, Repeat All Item Labels ON, Subtotals OFF, Column Grand Total ON, Row Grand OFF, `PivotStyleMedium2` (`ShowTableStyleRowHeaders = True`).
+  - **Rows**: `Fact_Meal_KDPA[Site Code]`, `Fact_Meal_KDPA[Department]`, `Fact_Meal_KDPA[Operator Code]`, `Fact_Meal_KDPA[Operator Desc]`
   - **Values**: `Meal count` (`0`), `Recovery` (`0`)
+  - **Column Widths**: `A=10`, `B=12`, `C=13`, `D=28`, `E=11`, `F=11`, `G=12`, `H=12`, `I=16`.
 - **Top Header**: `A1`, `E1`, `G1`, `K1` (same formulas as Sheet 1).
-- **KPI Card (`G2:I5`)**: Same `CUBEVALUE`/`CUBERANKEDMEMBER` formulas (`Aug | 2026 | INR 37.54 | INR 60,333 | 1607`).
-- **Slicers**: `Month` (2 cols), `Year` (1 col), `Department` (1 col).
-- **Print Setup**: Landscape, 1 page wide, `FitToPagesTall = False`, `PrintTitleRows = '$1:$2'` (clean 2-page PDF).
+- **KPI Card (`G2:I5`)**: Same `CUBEVALUE`/`CUBERANKEDMEMBER` formulas & `#205076`/`#16365C` styling (`Aug | 2026 | INR 37.54 | INR 60,333 | 1607`).
+- **Slicers & Macro Buttons**: Synced `Month` (2 cols, `W=130, H=165`), `Year` (1 col, `W=105, H=165`), `Department` (1 col, `W=135, H=220`); 3 non-printing buttons below slicers (`Top=325, Left=G`).
+- **Print Setup**: Landscape, A4, 1 page wide, `FitToPagesTall = False`, `PrintTitleRows = '$1:$2'` (clean 2-page PDF).
 - **Verified Aug 2026 Totals**: `1,607` meals, `60,333` total recovery.
 
 ### Sheet 3: `KDPA New Employee Recovery`
 - **PivotTable**: `pt_NewEmpRecovery` (`$A$2:$E$6`), Tabular Form, Repeat All Item Labels ON, Subtotals OFF, Column Grand Total ON, `PivotStyleMedium2`.
   - **Rows**: `Fact_New_Employee[Site]`, `Fact_New_Employee[Operator Desc]`, `Fact_New_Employee[Detail_Remarks]`
   - **Values**: `New Emp Meal Count` (`Meal Count`, `0`), `New Emp Recovery` (`Recovery`, `0`)
+  - **Column Widths**: `A=8`, `B=24`, `C=24`, `D=11`, `E=11`, `F=3`, `G=12`, `H=12`, `I=16`, `J=3`.
 - **Top Header**: `A1`, `D1`, `G1`, `M1`. **KPI Card**: `G2:I5`.
-- **Slicers**: `Month` (2 cols), `Year` (1 col).
+- **Slicers & Macro Buttons**: Synced `Month` (2 cols, `W=130, H=175`), `Year` (1 col, `W=105, H=175`) in `K:L`; 3 non-printing buttons below KPI card (`Top=105, Left=G`).
+- **Print Setup**: Landscape, A4, 1 page wide × 1 page tall.
 - **Verified Aug 2026 Totals**: `AMAL MISTRI = 1 (38)`, `TUSHAR KANTI JANA = 51 (1915)`, `WOOD MISTRI = 1 (38)`; Grand Total = `53` meals / `1990` recovery.
 
 ### Sheet 4: `Monthly Expense`
 - **PivotTable**: `pt_MonthlyExpense` (`$A$2:$D$25`), Tabular Form, Subtotals OFF, Column Grand Total ON, `NullString = "0"`, `PivotStyleMedium2` + thin black all-borders (`TableRange1`).
   - **Rows**: `Dim_Date[Date]` (format `dd-mm-yy`, sorted **Descending**)
   - **Values**: `Veg_NonVeg_Exp` (`VEG/N VEG`, `0`), `Grocery_Exp` (`GROCERY`, `0`), `Total Exp` (`Total`, `0`)
+  - **Column Widths**: `A=12`, `B=12`, `C=12`, `D=10`, `E=3`, `F=14`, `G=18`, `H=3`.
 - **Top Header**: `A1`, `E1`, `I1`.
-- **KPI Card (`F2:G5`)**: `Total Meal` (`F3`: `INR 60,333`), `Year` (`G3`: `2026`), `Month` (`F5`: `Aug`), `Meal Cost Per Head` (`G5`: `INR 37.54`).
-- **Slicers**: `Month` (2 cols), `Year` (1 col).
+- **KPI Card (`F2:G5`, `#205076`/`#16365C`)**: `Total Meal` (`F3`: `INR 60,333`), `Year` (`G3`: `2026`), `Month` (`F5`: `Aug`), `Meal Cost Per Head` (`G5`: `INR 37.54`).
+- **Slicers & Macro Buttons**: Synced `Month` (2 cols, `W=130, H=175`), `Year` (1 col, `W=105, H=175`) at `I2`; 3 non-printing buttons below KPI card (`Top=105, Left=F`).
+- **Print Setup**: Landscape, A4, 1 page wide × 1 page tall.
 - **Verified Aug 2026 Totals**: `VEG/N VEG = 30,735`, `GROCERY = 29,598`, `Total = 60,333`.
 
 ### Sheet 5: `Summary Monthly Expense`
 - **PivotTable**: `pt_SummaryExpense` (`$A$2:$E$14`), Tabular Form, Repeat All Item Labels ON, Subtotals OFF, **Grand Totals OFF**, `ShowTableStyleRowHeaders = False`, `SortUsingCustomLists = True`, `Month` AutoSort Ascending (`Jan..Dec`), `PivotStyleMedium15`.
   - **Rows**: `Summary_Monthly[Year]`, `Summary_Monthly[Month]`
   - **Values**: `Summary Meal Count` (`Meal Count`, `0`), `Summary Total Exp` (`Total Exp`, `"INR "#,##0`), `Summary Meal Cost Per Head` (`Meal Cost Per Head`, `0.00`)
-- **Top Header**: `A1`, `E1`, `H1`.
+  - **Column Widths**: `A=8`, `B=8`, `C=12`, `D=14`, `E=16`, `F=3`.
+- **Top Header**: `A1`, `E1`, `H1` (`Grocery` placed in `E1` so `A1` never clips).
 - **Conditional Formatting (`A3:E20`)**: `=AND($E3>=37, $A3<>"")`, Bold font, `StopIfTrue = False`.
-- **Slicer**: `Summary_Monthly[Year]` (`2024`, `2025`, `2026`, selected `2026`).
+- **Slicer & Macro Buttons**: `Summary_Monthly[Year]` (`2024`, `2025`, `2026`, selected `2026`, `W=110, H=140`) at `G2`; 3 non-printing buttons below slicer (`Top=175, Left=G`).
+- **Print Setup**: Landscape, A4, 1 page wide × 1 page tall.
 - **Verified 2026 Figures**: `Jan: 1510 | INR 46,211 | 30.60` … `Aug: 1607 | INR 60,333 | 37.54` … `Dec: 734 | INR 0 | 0.00`.

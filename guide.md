@@ -82,9 +82,15 @@ Look closely at what happens inside `KDPA Employee Recovery` on `E0172 TANMAY SE
 
 ---
 
-## Step 6: Why `CUBEVALUE`, `INDEX/MATCH`, `TEXT(NOW())`, and Grand Totals Settings Matter
+## Step 6: Why `CUBEVALUE`, Slicer Formula Names, `INDEX/MATCH`, `TEXT(NOW())`, and Formatting Details Matter
 - **Why `CUBEVALUE` + `CUBERANKEDMEMBER` for KPI Cards instead of `SUM` or `SUBTOTAL`?**
   - On `KDPA New Employee Recovery`, the PivotTable only shows `53` meals (`INR 1,990`), yet the KPI card must show the **whole plant's** `Total Meal = INR 60,333` and `Meal Count = 1,607` so management sees the `37.54` rate basis. `CUBEVALUE("ThisWorkbookDataModel", "[Measures].[Total Exp]", Slicer_Month, Slicer_Year)` queries the Data Model directly and reacts live to every Slicer click without ever double-counting PivotTable Grand Totals!
+- **Why Slicer Formula Names (`Slicer_Month`, `Slicer_Year`) & `Report Connections` Matter**:
+  - When you insert a Slicer, Excel may give it an internal formula name like `Slicer_Month1`. Unless you rename it under **Slicer → Slicer Settings → Name to use in formulas** to `Slicer_Month` and `Slicer_Year`, every `CUBEVALUE` and `CUBERANKEDMEMBER` formula on your sheets returns `#NAME?`.
+  - Using **Report Connections** on a single shared `Slicer_Month` and `Slicer_Year` cache keeps Sheets 1–4 synchronized—clicking `Aug` on one sheet updates all 4 operational sheets simultaneously.
+- **Why `Row Headers` Are Unchecked on Sheets 1 & 5, and Column Widths Are Fixed**:
+  - On `Employee Attendance`, unchecking **Design → PivotTable Style Options → Row Headers** keeps `Department`, `Operator Code`, and `Operator Desc` clean black text on alternating white/gray rows instead of heavy blue fill; setting days `D:AH = 3.3` wide fits all 31 days onto 1 Landscape page without `###` overflow.
+  - On `Summary Monthly Expense`, placing `Grocery` in `E1` instead of `D1` prevents `A1` (`MFG - Report generated at...`) from clipping across narrow `A:C` columns.
 - **Why Grand Totals are OFF on `Summary Monthly Expense` but ON on the other 4 sheets**:
   - `Summary Monthly Expense` compares months (`Jan` to `Dec`) and shows `Meal Cost Per Head` (`30.60`..`39.00`). A bottom sum of monthly per-head rates would be meaningless, and `Dec 2026` (`INR 0`) shouldn't drag down an un-weighted sum, so Grand Totals are turned OFF.
   - On `Employee Attendance`, `KDPA Employee Recovery`, `KDPA New Employee Recovery`, and `Monthly Expense`, Grand Totals provide the exact monthly reconciliation checkpoints (`1,607` meals, `60,333` INR, `53` new-emp meals / `1,990` INR).
@@ -129,5 +135,7 @@ Look closely at what happens inside `KDPA Employee Recovery` on `E0172 TANMAY SE
 - [ ] Filtering `Fact_Meal_KDPA` on Attendance `Site` instead of ERP `Site Code = "SMJ_KDP"` (dropping `NBKS` & `SMJ_KDP_U3` staff).
 - [ ] Leaving `"VEG/N VEG "` trailing space un-trimmed or keeping future empty rows up to 2029 in `Fact_Grocery`.
 - [ ] Using `ALLEXCEPT(Fact_Meal_KDPA, Fact_Meal_KDPA[Date])` in `[Meal Cost Per Head]` (causing `INR 1.90` instead of `INR 37.54`).
+- [ ] Forgetting to set `Name to use in formulas` (`Slicer_Month`, `Slicer_Year`) in Slicer Settings or forgetting `Report Connections` across Sheets 1–4.
+- [ ] Leaving `Row Headers` checked on `Employee Attendance` / `Summary Monthly Expense` or leaving days `D:AH` too narrow/wide so columns clip or spill onto 2 pages.
 - [ ] Leaving `PrintObject` checked on macro buttons so buttons print over the PDF.
 - [ ] Forgetting to uncheck `Stop If True` or locking row `$A$4` instead of `$A4` in Conditional Formatting.
